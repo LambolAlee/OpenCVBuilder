@@ -1,0 +1,155 @@
+name: windows-python
+
+# Builds a trimmed OpenCV python wheel for 32-bit CPython 3.8 on Windows.
+# Modules kept: core, imgproc, imgcodecs + python3 bindings.
+# Artifacts: a pip installable wheel and a drop-in cv2 folder zip.
+
+on:
+  workflow_dispatch:
+    inputs:
+      opencv_version:
+        description: 'OpenCV version (git tag of opencv/opencv)'
+        required: false
+        default: '4.11.0'
+      vs_ver:
+        description: 'MSVC toolset: v142 (VS2019, Windows 7 friendly) or v143 (VS2022)'
+        required: false
+        type: choice
+        options:
+          - v142
+          - v143
+        default: 'v142'
+      crt:
+        description: 'CRT linkage: mt (static, no VC++ redist) or md (dynamic)'
+        required: false
+        type: choice
+        options:
+          - mt
+          - md
+        default: 'mt'
+      publish_release:
+        description: 'Upload the artifacts to a GitHub release'
+        required: false
+        type: boolean
+        default: false
+  push:
+    branches: [ main ]
+    paths:
+      - 'opencv4_cmake_options_py.txt'
+      - 'build-opencv4-win-python.ps1'
+      - 'scripts/**'
+      - '.github/workflows/windows-python.yml'
+
+env:
+  CV_VERSION: ${{ github.event.inputs.opencv_version || '4.11.0' }}
+  VS_VER: ${{ github.event.inputs.vs_ver || 'v142' }}
+  CRT: ${{ github.event.inputs.crt || 'mt' }}
+  WHEEL_VERSION: ${{ format('{0}.86', github.event.inputs.opencv_version || '4.11.0') }}
+
+jobs:
+  python-wheel:
+    runs-on: windows-2022
+    timeout-minutes: 90
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: setup python 3.8 (32-bit)
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.8.10'
+          architecture: 'x86'
+
+      - name: toolchain info
+        shell: powershell
+        run: |
+          cmake --version
+          where.exe cmake
+          python -c "import sys, struct; print(sys.version); print('pointer bits:', struct.calcsize('P') * 8)"
+
+      - name: install numpy
+        shell: powershell
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install numpy==1.24.4
+          python -c "import numpy; print('numpy', numpy.__version__, numpy.get_include())"
+
+      - name: checkout opencv
+        uses: actions/checkout@v4
+        with:
+          repository: opencv/opencv
+          path: opencv-${{ env.CV_VERSION }}
+          ref: ${{ env.CV_VERSION }}
+          submodules: recursive
+
+      - name: copy build inputs
+        shell: powershell
+        run: |
+          Copy-Item opencv4_cmake_options_py.txt opencv-${{ env.CV_VERSION }} -Force
+          Copy-Item build-opencv4-win-python.ps1 opencv-${{ env.CV_VERSION }} -Force
+
+      - name: build opencv + python3 bindings
+        shell: powershell
+        working-directory: opencv-${{ env.CV_VERSION }}
+        run: |
+          .\build-opencv4-win-python.ps1 -VsArch x86 -VsVer ${{ env.VS_VER }} -VsCRT ${{ env.CRT }} -PythonExe "$env:pythonLocation\python.exe"
+
+      - name: package wheel and drop-in zip
+        shell: powershell
+        run: |
+          .\scripts\pack-python-wheel.ps1 `
+            -BuildDir "opencv-${{ env.CV_VERSION }}\build-x86-${{ env.VS_VER }}-${{ env.CRT }}" `
+            -OpenCVDir "opencv-${{ env.CV_VERSION }}" `
+            -OutDir dist `
+            -PyExe "$env:pythonLocation\python.exe" `
+            -OpenCVVersion ${{ env.CV_VERSION }} `
+            -WheelVersion ${{ env.WHEEL_VERSION }}
+          Get-ChildItem -Recurse dist | Select-Object FullName, Length
+
+      - name: upload wheel
+        uses: actions/upload-artifact@v4
+        with:
+          name: python-wheel-win32
+          path: |
+            dist/*.whl
+            dist/*.zip
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30
+
+  release:
+    needs: [ python-wheel ]
+    if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.publish_release == 'true' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: python-wheel-win32
+          path: artifacts
+
+      - name: list artifacts
+        run: ls -l artifacts
+
+      - name: publish release
+        uses: ncipollo/release-action@v1
+        with:
+          tag: python-${{ env.CV_VERSION }}-x86
+          name: python-${{ env.CV_VERSION }}-x86
+          prerelease: false
+          allowUpdates: true
+          replaceArtifacts: true
+          artifacts: 'artifacts/*.whl,artifacts/*.zip,artifacts/SHA256SUMS.txt'
+          body: |
+            Trimmed OpenCV ${{ env.CV_VERSION }} python build for 32-bit CPython 3.8 (cp38-cp38-win32).
+
+            - Modules: core, imgproc, imgcodecs, python3 bindings only
+            - No highgui / videoio / dnn / photo / features2d / calib3d
+            - Image codecs: BMP, PNG, JPEG
+            - Static CRT (/MT), no VC++ redistributable needed, Windows 7 compatible
+
+            `opencv_python_headless-*.whl` for `pip install`,
+            `cv2-*-trimmed.zip` to drop the `cv2` folder into site-packages directly.
+          token: ${{ secrets.GITHUB_TOKEN }}
