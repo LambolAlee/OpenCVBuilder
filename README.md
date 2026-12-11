@@ -189,7 +189,7 @@ wheel 的版本号沿用 `opencv-python` 的命名规则（`4.11.0.86`），但�
 
 构建流程里的自动验收（L1）：
 
-- cmake 配置成功，`python_loader/cv2/__init__.py` 与 `cv2*.pyd` 生成
+- cmake 配置成功，`BUILD_opencv_python3=ON`，且构建后生成 `cv2*.pyd` 与 `cv2/__init__.py`（loader 在 `python_packages/cv2` 或 `python_loader/cv2` 下）
 - wheel 结构校验：包含 `cv2/cv2.pyd`、`cv2/__init__.py`、`cv2/config-3.py`、`dist-info/METADATA`、`dist-info/RECORD`
 - 冒烟测试：用产物解释器导入 `cv2`，跑一遍合成表格的轮廓检测与透视变换链路，检查 PNG/BMP 编解码无损，并解析 PE 导入表确认没有 `msvcp*/vcruntime*/ucrtbase`（静态 CRT 生效）和 `MF*/dxgi/d3d11`（videoio 已裁掉）
 
@@ -204,6 +204,8 @@ python scripts/check-cv2-api-coverage.py --cv2-root <site-packages 目录> --sou
 真实表格的识别效果（L3）需要手工验证：用新 `cv2` 替换后跑一次真实医院表单的识别，确认不报 `AttributeError`、不报 `cv2.error: image is empty`，且识别结果与替换前一致。
 
 如果替换后出现 `DLL load failed while importing cv2`，说明 CRT 或依赖 DLL 不匹配；出现 `AttributeError: module 'cv2' has no attribute 'xxx'`，说明该接口在裁剪范围内，需要把它补回 `opencv4_cmake_options_py.txt` 重新构建。
+
+配置日志里出现 `CMake Warning ... OpenCV: unrecognized target processor configuration` 和 `SIMD extensions not available for this CPU (Win32)` 属正常现象：32 位构建下 OpenCV 识别不到 x86_64 目标，会跳过 SSE/AVX 优化，走通用实现。功能完全不受影响，只是 `resize`、`warp*` 这类逐像素操作略慢（OCR 的主要耗时在 onnxruntime 推理，不在这些函数上）。若确实需要启用，可在 `opencv4_cmake_options_py.txt` 里自行追加 `-DCPU_BASELINE=SSE2` 后重新构建并做一次真实业务回归。
 
 ## 其它说明
 

@@ -157,6 +157,16 @@ if (-not (Test-Path (Join-Path $NumpyInclude 'numpy/arrayobject.h')))
 Write-Host "numpy: $NumpyVersion ($NumpyInclude)"
 
 # ---------------------------------------------------------------- cmake options
+# CMake parses backslashes in most cache values as escapes: a library path such as
+# C:\hostedtoolcache\...\python38.lib ends up as "Invalid character escape '\h'" in
+# target_link_libraries. Always hand CMake forward-slash paths.
+function ConvertTo-CMakePath
+{
+    param([string]$Path)
+    if ([string]::IsNullOrEmpty($Path)) { return $null }
+    return $Path.Replace('\', '/')
+}
+
 $Root = (Get-Location).Path
 $OutPutPath = Join-Path $Root "build-$VsArch-$VsVer-$VsCRT"
 New-Item -Path $OutPutPath -ItemType Directory -Force | Out-Null
@@ -176,13 +186,13 @@ $genArgs = @(
     '-DCMAKE_SYSTEM_NAME=Windows',
     "-DCMAKE_BUILD_TYPE=$BuildType",
     "-DCMAKE_CONFIGURATION_TYPES=$BuildType",
-    "-DCMAKE_INSTALL_PREFIX=$InstallPath",
-    "-DPYTHON3_EXECUTABLE=$PythonExe",
-    "-DPYTHON3_INCLUDE_DIR=$PyInclude",
-    "-DPYTHON3_INCLUDE_DIRS=$PyInclude",
-    "-DPYTHON3_LIBRARY=$PyLib",
-    "-DPYTHON3_NUMPY_INCLUDE_DIRS=$NumpyInclude",
-    "-DPYTHON3_PACKAGES_PATH=$PythonPackagesPath"
+    "-DCMAKE_INSTALL_PREFIX=$(ConvertTo-CMakePath $InstallPath)",
+    "-DPYTHON3_EXECUTABLE=$(ConvertTo-CMakePath $PythonExe)",
+    "-DPYTHON3_INCLUDE_DIR=$(ConvertTo-CMakePath $PyInclude)",
+    "-DPYTHON3_INCLUDE_DIRS=$(ConvertTo-CMakePath $PyInclude)",
+    "-DPYTHON3_LIBRARY=$(ConvertTo-CMakePath $PyLib)",
+    "-DPYTHON3_NUMPY_INCLUDE_DIRS=$(ConvertTo-CMakePath $NumpyInclude)",
+    "-DPYTHON3_PACKAGES_PATH=$(ConvertTo-CMakePath $PythonPackagesPath)"
 )
 
 Get-Content $OptionsFile | ForEach-Object {
@@ -226,8 +236,9 @@ if ($LASTEXITCODE -ne 0)
 $LoaderInit = Join-Path $OutPutPath 'python_loader/cv2/__init__.py'
 if (-not (Test-Path $LoaderInit))
 {
-    Show-CMakeErrorLog $OutPutPath
-    Fail "Python bindings were not generated (missing $LoaderInit). Check PYTHON3_* and numpy detection above."
+    # Generated either at configure time (python_loader/) or later under the python
+    # package dir; the packing step verifies the real artifact, so only warn here.
+    Write-Host "WARN: $LoaderInit not generated yet; the build step will produce the python package." -ForegroundColor Yellow
 }
 
 $Cache = Join-Path $OutPutPath 'CMakeCache.txt'

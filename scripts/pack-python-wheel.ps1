@@ -97,10 +97,23 @@ if (-not [System.IO.Path]::IsPathRooted($OutDir))
 }
 New-Item -Path $OutDir -ItemType Directory -Force | Out-Null
 
-$LoaderDir = Join-Path $BuildDir 'python_loader/cv2'
-if (-not (Test-Path (Join-Path $LoaderDir '__init__.py')))
+$LoaderDir = $null
+$loaderCandidates = @(
+    (Join-Path $BuildDir 'python_packages/cv2'),
+    (Join-Path $BuildDir 'install/python/cv2'),
+    (Join-Path $BuildDir 'python_loader/cv2')
+)
+foreach ($candidate in $loaderCandidates)
 {
-    Fail "OpenCV python loader not found: $LoaderDir\__init__.py"
+    if (Test-Path (Join-Path $candidate '__init__.py'))
+    {
+        $LoaderDir = $candidate
+        break
+    }
+}
+if (-not $LoaderDir)
+{
+    Fail "OpenCV python loader (cv2/__init__.py) not found. Looked in: $($loaderCandidates -join '; ')"
 }
 
 $pyd = Get-ChildItem -Path $BuildDir -Recurse -File -Filter 'cv2*.pyd' |
