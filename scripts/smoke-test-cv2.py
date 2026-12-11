@@ -47,6 +47,12 @@ ALLOWED_IMPORTS = {
     "winmm.dll",
 }
 
+# python3.dll is used with the limited API; python38.dll / python311.dll appear when
+# the extension is linked against one exact interpreter (PYTHON3_LIMITED_API=OFF).
+ALLOWED_IMPORT_PATTERNS = [
+    re.compile(r"^python3[0-9]*\.dll$"),
+]
+
 FORBIDDEN_IMPORT_PATTERNS = [
     r"^msvcp\d+.*\.dll$",
     r"^vcruntime\d+.*\.dll$",
@@ -275,7 +281,11 @@ def main():
         print("extension: %s" % pyd)
         imports = pe_imports(pyd)
         print("imports  : %s" % ", ".join(imports))
-        unexpected = [name for name in imports if name.lower() not in ALLOWED_IMPORTS]
+        unexpected = [
+            name for name in imports
+            if name.lower() not in ALLOWED_IMPORTS
+            and not any(p.match(name.lower()) for p in ALLOWED_IMPORT_PATTERNS)
+        ]
         check("only system DLLs are imported", not unexpected, "unexpected: %s" % unexpected)
         forbidden = []
         for name in imports:

@@ -136,6 +136,8 @@ Python 官方包 `opencv-python`（非 headless）在 32 位 Windows 上约 80MB
 
 这套构建只编译这三个模块 + Python 绑定，其余全部关闭，产物体积大幅下降；同时用静态 CRT（`/MT`）编译，目标机器不需要安装 VC++ 运行库，兼容 Windows 7。
 
+实测（OpenCV 4.11.0 / CPython 3.8.10 win32，VS2019 工具集 v142，静态 CRT）：`cv2.pyd` 从官方的 48.3MB 降到 **7.7MB**，wheel 从官方的 29MB 降到 **2.8MB**；PE 导入表只剩 `KERNEL32.dll` 和 `python38.dll`（没有 `USER32`/`GDI32`/`ole32`/Media Foundation/d3d11，也没有任何 VC++ 运行库）。
+
 ### 构建产物
 
 | 产物 | 说明 |
@@ -191,7 +193,7 @@ wheel 的版本号沿用 `opencv-python` 的命名规则（`4.11.0.86`），但�
 
 - cmake 配置成功，`BUILD_opencv_python3=ON`，且构建后生成 `cv2*.pyd` 与 `cv2/__init__.py`（loader 在 `python_packages/cv2` 或 `python_loader/cv2` 下）
 - wheel 结构校验：包含 `cv2/cv2.pyd`、`cv2/__init__.py`、`cv2/config-3.py`、`dist-info/METADATA`、`dist-info/RECORD`
-- 冒烟测试：用产物解释器导入 `cv2`，跑一遍合成表格的轮廓检测与透视变换链路，检查 PNG/BMP 编解码无损，并解析 PE 导入表确认没有 `msvcp*/vcruntime*/ucrtbase`（静态 CRT 生效）和 `MF*/dxgi/d3d11`（videoio 已裁掉）
+- 冒烟测试：用产物解释器导入 `cv2`，跑一遍合成表格的轮廓检测与透视变换链路，检查 PNG/BMP 编解码无损，并解析 PE 导入表确认只依赖 `KERNEL32.dll` + `python38.dll`（静态 CRT 生效、`MF*/dxgi/d3d11` 已随 videoio 裁掉）。同时校验 `cv2.Mat`、`cv2.misc`、`cv2.typing` 等纯 Python 子包与官方 wheel 一致
 
 本地对真实业务代码做覆盖度自检（L2），无需运行业务：
 

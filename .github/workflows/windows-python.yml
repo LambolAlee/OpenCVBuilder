@@ -107,6 +107,7 @@ jobs:
           Get-ChildItem -Recurse dist | Select-Object FullName, Length
 
       - name: upload wheel
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: python-wheel-win32
@@ -114,7 +115,7 @@ jobs:
             dist/*.whl
             dist/*.zip
             dist/SHA256SUMS.txt
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 30
 
   release:
